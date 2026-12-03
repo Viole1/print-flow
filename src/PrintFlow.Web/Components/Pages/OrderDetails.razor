@@ -1,0 +1,135 @@
+@page "/orders/{OrderId:guid}"
+@inherits PageBase
+
+<PageTitle>Order</PageTitle>
+
+<Messages Error="@Error" Info="@Info"/>
+
+@if (_order is not null)
+{
+    <h1>Order @(_order.Number ?? "(draft)")</h1>
+    <p class="meta-line">
+        <StatusBadge Status="@_order.Status"/>
+        <span class="text-muted">Version @_order.Version · created @Fmt.Date(_order.CreatedAt)</span>
+    </p>
+
+    @if (_order.Status == "RequiresChanges" && _changeRequest is not null)
+    {
+        <div class="alert alert-warning">
+            <strong>Changes requested:</strong> @_changeRequest.Comment
+            <div class="small">Replace the artwork below and resubmit. Configuration and price stay unchanged.</div>
+        </div>
+    }
+
+    <OrderItemsView Order="_order" AllowArtworkUpload="@(_order.Status == "RequiresChanges")" OnUpload="UploadAsync" OnError="SetError"/>
+
+    <div class="row">
+        <div class="col-md-5">
+            <h2 class="h5">Totals</h2>
+            <table class="table table-sm">
+                <tr><td>Subtotal</td><td class="text-end">@Fmt.Money(_order.Subtotal, _order.Currency)</td></tr>
+                <tr><td>Discount</td><td class="text-end">@Fmt.Deduction(_order.Discount, _order.Currency)</td></tr>
+                <tr><td>Urgency fee</td><td class="text-end">@Fmt.Money(_order.UrgencyFee, _order.Currency)</td></tr>
+                <tr><td>Delivery (@_order.FulfillmentMethod)</td><td class="text-end">@Fmt.Money(_order.DeliveryFee, _order.Currency)</td></tr>
+                <tr class="fw-bold"><td>Total</td><td class="text-end">@Fmt.Money(_order.Total, _order.Currency)</td></tr>
+            </table>
+        </div>
+    </div>
+
+    <div class="mb-4 d-flex flex-wrap gap-2">
+        @if (_order.Status == "Draft")
+        {
+            <a class="btn btn-primary me-2" href="draft">Open draft</a>
+        }
+        @if (_order.Status == "RequiresChanges")
+        {
+            <button class="btn btn-success me-2" disabled="@Busy" @onclick="ResubmitAsync">Resubmit</button>
+        }
+        @if (_order.Status is "Draft" or "Submitted" or "RequiresChanges")
+        {
+            <button class="btn btn-outline-danger me-2" disabled="@Busy" @onclick="CancelAsync">Cancel order</button>
+        }
+        @if (_order.Number is not null)
+        {
+            <button class="btn btn-outline-secondary me-2" disabled="@Busy" @onclick='() => DownloadDocumentAsync("html")'>Confirmation (HTML)</button>
+            <button class="btn btn-outline-secondary me-2" disabled="@Busy" @onclick='() => DownloadDocumentAsync("pdf")'>Confirmation (PDF)</button>
+            <button class="btn btn-outline-secondary me-2" disabled="@Busy" @onclick='() => DownloadDocumentAsync("txt")'>Confirmation (TXT)</button>
+            <button class="btn btn-outline-primary" disabled="@Busy" @onclick="RepeatAsync">Repeat order</button>
+        }
+    </div>
+
+    <h2 class="h5">History</h2>
+    <table class="table table-sm">
+        <thead><tr><th>When</th><th>Action</th><th>From</th><th>To</th><th>Comment</th></tr></thead>
+        <tbody>
+        @foreach (var entry in _history)
+        {
+            <tr>
+                <td>@Fmt.Date(entry.CreatedAt)</td>
+                <td>@entry.Action</td>
+                <td>@entry.FromStatus</td>
+                <td>@entry.ToStatus</td>
+                <td>@entry.Comment</td>
+            </tr>
+        }
+        </tbody>
+    </table>
+}
+
+@code {
+    private OrderDto? _order;
+    private IReadOnlyList<OrderHistoryEntryDto> _history = [];
+    private OrderHistoryEntryDto? _changeRequest;
+
+    [Parameter] public Guid OrderId { get; set; }
+
+    protected override async Task OnParametersSetAsync()
+    {
+        if (await RequireAsync("Customer"))
+        {
+            await LoadAsync();
+        }
+    }
+
+    private Task LoadAsync() =>
+        RunAsync(async () =>
+        {
+            await Catalog.GetAllAsync();
+            _order = await Api.GetOrderAsync(OrderId);
+            _history = await Api.GetHistoryAsync(OrderId);
+            _changeRequest = _history.LastOrDefault(h => h.ToStatus == "RequiresChanges");
+        });
+
+    private void SetError(string message) => Error = message;
+
+    private Task UploadAsync((Guid ItemId, IBrowserFile File) upload) =>
+        RunAsync(async () =>
+        {
+            await using var stream = upload.File.OpenReadStream(10 * 1024 * 1024);
+            _order = await Api.UploadArtworkAsync(_order!.Id, upload.ItemId, _order.Version, upload.File.Name, upload.File.ContentType, stream);
+        }, "Artwork replaced.");
+
+    private Task ResubmitAsync() => ActAsync(() => Api.ResubmitAsync(_order!.Id, _order.Version, NewKey()), "Order resubmitted.");
+
+    private Task CancelAsync() => ActAsync(() => Api.CancelAsync(_order!.Id, _order.Version, NewKey()), "Order cancelled.");
+
+    private Task ActAsync(Func<Task<OrderDto>> action, string success) =>
+        RunAsync(async () =>
+        {
+            _order = await action();
+            _history = await Api.GetHistoryAsync(OrderId);
+            _changeRequest = _history.LastOrDefault(h => h.ToStatus == "RequiresChanges");
+        }, success);
+
+    private Task DownloadDocumentAsync(string format) =>
+        RunAsync(async () => await Downloader.SaveAsync(await Api.DownloadDocumentAsync(OrderId, format, asOperator: false)));
+
+    private async Task RepeatAsync()
+    {
+        var repeated = await RunAsync(async () => await Api.RepeatAsync(OrderId, NewKey()));
+        if (repeated)
+        {
+            Nav.NavigateTo("draft");
+        }
+    }
+}

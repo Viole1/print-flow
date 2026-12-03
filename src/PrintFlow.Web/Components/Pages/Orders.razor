@@ -1,0 +1,95 @@
+@page "/orders"
+@inherits PageBase
+
+<PageTitle>My orders</PageTitle>
+
+<h1>My orders</h1>
+
+<Messages Error="@Error"/>
+
+<div class="filter-bar">
+    <label class="form-label" for="status">Status</label>
+    <select id="status" class="form-select" @bind="_status" @bind:after="ReloadAsync">
+        <option value="">All</option>
+        @foreach (var status in Statuses)
+        {
+            <option value="@status">@status</option>
+        }
+    </select>
+</div>
+
+@if (_result is null)
+{
+    <div class="loading"><span class="spinner-border spinner-border-sm text-primary"></span> Loading...</div>
+}
+else
+{
+    <table class="table table-hover align-middle">
+        <thead>
+        <tr><th>Number</th><th>Status</th><th class="text-end">Total</th><th>Created</th><th>Updated</th><th></th></tr>
+        </thead>
+        <tbody>
+        @foreach (var order in _result.Items)
+        {
+            <tr>
+                <td>@(order.Number ?? "(draft)")</td>
+                <td><StatusBadge Status="@order.Status"/></td>
+                <td class="text-end">@Fmt.Money(order.Total)</td>
+                <td>@Fmt.Date(order.CreatedAt)</td>
+                <td>@Fmt.Date(order.UpdatedAt)</td>
+                <td class="text-end">
+                    <a class="btn btn-sm btn-outline-primary" href="@(order.Status == "Draft" ? "draft" : $"orders/{order.Id}")">Open</a>
+                </td>
+            </tr>
+        }
+        @if (_result.Items.Count == 0)
+        {
+            <tr><td colspan="6" class="text-muted">No orders.</td></tr>
+        }
+        </tbody>
+    </table>
+
+    <div class="pager">
+        <button class="btn btn-sm btn-outline-secondary" disabled="@(_page <= 1)" @onclick="PreviousAsync">Previous</button>
+        <span>Page @_result.Page of @Math.Max(1, (int)Math.Ceiling(_result.TotalCount / (double)_result.PageSize))</span>
+        <button class="btn btn-sm btn-outline-secondary" disabled="@(_page * _result.PageSize >= _result.TotalCount)" @onclick="NextAsync">Next</button>
+    </div>
+}
+
+@code {
+    private static readonly string[] Statuses =
+        ["Draft", "Submitted", "RequiresChanges", "Accepted", "InProduction", "Ready", "Completed", "Cancelled"];
+
+    private PagedResult<OrderSummaryDto>? _result;
+    private string _status = "";
+    private int _page = 1;
+
+    protected override async Task OnInitializedAsync()
+    {
+        if (await RequireAsync("Customer"))
+        {
+            await LoadAsync();
+        }
+    }
+
+    private Task LoadAsync() =>
+        RunAsync(async () => _result = await Api.ListOrdersAsync(_status, _page));
+
+    private Task ReloadAsync()
+    {
+        _page = 1;
+        return LoadAsync();
+    }
+
+    private Task PreviousAsync()
+    {
+        _page--;
+        return LoadAsync();
+    }
+
+    private Task NextAsync()
+    {
+        _page++;
+        return LoadAsync();
+    }
+}

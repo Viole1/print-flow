@@ -1,0 +1,59 @@
+@page "/login"
+@inherits PageBase
+
+<PageTitle>Log in</PageTitle>
+
+<div class="auth-wrap">
+    <div class="auth-card">
+        <h1>Welcome back</h1>
+        <p class="sub">Log in to continue to PrintFlow.</p>
+
+        <Messages Error="@Error"/>
+
+        <EditForm Model="_form" OnValidSubmit="SubmitAsync" FormName="login">
+            <div class="mb-3">
+                <label class="form-label" for="email">Email</label>
+                <InputText id="email" class="form-control" type="email" @bind-Value="_form.Email" autocomplete="username"/>
+            </div>
+            <div class="mb-3">
+                <label class="form-label" for="password">Password</label>
+                <InputText id="password" class="form-control" type="password" @bind-Value="_form.Password" autocomplete="current-password"/>
+            </div>
+            <button class="btn btn-primary" type="submit" disabled="@Busy">Log in</button>
+            <a class="btn btn-link" href="register">Create an account</a>
+        </EditForm>
+    </div>
+</div>
+
+@code {
+    private readonly LoginForm _form = new();
+
+    private async Task SubmitAsync()
+    {
+        Error = null;
+        Busy = true;
+        try
+        {
+            await Auth.LoginAsync(_form.Email, _form.Password);
+            Nav.NavigateTo(Auth.IsOperator ? "operator" : "catalog");
+        }
+        catch (ApiException ex) when (ex.StatusCode == 401)
+        {
+            Error = "Invalid email or password.";
+        }
+        catch (ApiException ex)
+        {
+            Error = ex.Describe();
+        }
+        finally
+        {
+            Busy = false;
+        }
+    }
+
+    private sealed class LoginForm
+    {
+        public string Email { get; set; } = "";
+        public string Password { get; set; } = "";
+    }
+}

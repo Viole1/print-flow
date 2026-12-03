@@ -1,0 +1,57 @@
+@page "/"
+@inherits PageBase
+
+<PageTitle>PrintFlow</PageTitle>
+
+<section class="hero">
+    <h1>PrintFlow</h1>
+    <p class="lead">Configure, price and order printed products: business cards, posters and booklets.</p>
+
+    @if (Auth.User is null)
+    {
+        <p class="mb-0">
+            <a class="btn btn-primary me-2" href="login">Log in</a>
+            <a class="btn btn-outline-primary" href="register">Register</a>
+        </p>
+    }
+    else
+    {
+        <p class="welcome">Signed in as <strong>@Auth.User.DisplayName</strong>.</p>
+    }
+</section>
+
+@if (Auth.User is not null)
+{
+    <div class="tile-grid">
+        <a class="tile" href="catalog">
+            <span class="tile-icon">🗂️</span>
+            <strong>Browse the catalog</strong>
+            <span class="desc">Browse the catalog and get a price</span>
+        </a>
+        @if (Auth.IsCustomer)
+        {
+            <a class="tile" href="draft">
+                <span class="tile-icon">✏️</span>
+                <strong>Draft order</strong>
+                <span class="desc">Continue your draft order</span>
+            </a>
+            <a class="tile" href="orders">
+                <span class="tile-icon">📦</span>
+                <strong>My orders</strong>
+                <span class="desc">Track your orders</span>
+            </a>
+        }
+        @if (Auth.IsOperator)
+        {
+            <a class="tile" href="operator">
+                <span class="tile-icon">🖨️</span>
+                <strong>Operator queue</strong>
+                <span class="desc">Review submitted orders</span>
+            </a>
+        }
+    </div>
+}
+
+@code {
+    protected override Task OnInitializedAsync() => Auth.EnsureLoadedAsync();
+}

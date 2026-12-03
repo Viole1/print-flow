@@ -1,0 +1,112 @@
+@page "/operator/orders/{OrderId:guid}"
+@inherits PageBase
+
+<PageTitle>Review order</PageTitle>
+
+<Messages Error="@Error" Info="@Info"/>
+
+@if (_order is not null)
+{
+    <h1>Order @_order.Number</h1>
+    <p class="meta-line">
+        <StatusBadge Status="@_order.Status"/>
+        <span class="text-muted">Version @_order.Version · @_order.FulfillmentMethod @(_order.IsUrgent ? "· urgent" : "")</span>
+    </p>
+
+    @if (_order.DeliveryAddress is { } address)
+    {
+        <p class="small panel py-2 px-3">
+            Deliver to @address.Recipient, @address.AddressLine, @address.PostalCode @address.City, @address.Phone
+        </p>
+    }
+
+    <OrderItemsView Order="_order" AsOperator="true" OnError="SetError"/>
+
+    <p class="fw-bold fs-5">Total: @Fmt.Money(_order.Total, _order.Currency)</p>
+
+    <div class="mb-4">
+        @switch (_order.Status)
+        {
+            case "Submitted":
+                <button class="btn btn-success me-2" disabled="@Busy" @onclick='() => ActAsync("accept", "Order accepted.")'>Accept</button>
+                <div class="mt-3" style="max-width: 36rem">
+                    <label class="form-label" for="comment">Return to customer (comment required)</label>
+                    <textarea id="comment" class="form-control mb-2" rows="2" @bind="_comment"></textarea>
+                    <button class="btn btn-warning" disabled="@Busy" @onclick="RequestChangesAsync">Request changes</button>
+                </div>
+                break;
+            case "Accepted":
+                <button class="btn btn-primary" disabled="@Busy" @onclick='() => ActAsync("start-production", "Production started.")'>Start production</button>
+                break;
+            case "InProduction":
+                <button class="btn btn-primary" disabled="@Busy" @onclick='() => ActAsync("mark-ready", "Marked ready.")'>Mark ready</button>
+                break;
+            case "Ready":
+                <button class="btn btn-primary" disabled="@Busy" @onclick='() => ActAsync("complete", "Order completed.")'>Complete</button>
+                break;
+        }
+
+        <a class="btn btn-link" href="operator">Back to queue</a>
+        <button class="btn btn-outline-secondary ms-2" disabled="@Busy" @onclick='() => DownloadDocumentAsync("html")'>Document (HTML)</button>
+        <button class="btn btn-outline-secondary ms-2" disabled="@Busy" @onclick='() => DownloadDocumentAsync("pdf")'>Document (PDF)</button>
+        <button class="btn btn-outline-secondary ms-2" disabled="@Busy" @onclick='() => DownloadDocumentAsync("txt")'>Document (TXT)</button>
+    </div>
+
+    <h2 class="h5">History</h2>
+    <table class="table table-sm">
+        <thead><tr><th>When</th><th>Action</th><th>From</th><th>To</th><th>Comment</th></tr></thead>
+        <tbody>
+        @foreach (var entry in _history)
+        {
+            <tr>
+                <td>@Fmt.Date(entry.CreatedAt)</td>
+                <td>@entry.Action</td>
+                <td>@entry.FromStatus</td>
+                <td>@entry.ToStatus</td>
+                <td>@entry.Comment</td>
+            </tr>
+        }
+        </tbody>
+    </table>
+}
+
+@code {
+    private OrderDto? _order;
+    private IReadOnlyList<OrderHistoryEntryDto> _history = [];
+    private string _comment = "";
+
+    [Parameter] public Guid OrderId { get; set; }
+
+    protected override async Task OnParametersSetAsync()
+    {
+        if (await RequireAsync("Operator"))
+        {
+            await RunAsync(async () =>
+            {
+                await Catalog.GetAllAsync();
+                _order = await Api.GetOperatorOrderAsync(OrderId);
+                _history = await Api.GetOperatorHistoryAsync(OrderId);
+            });
+        }
+    }
+
+    private void SetError(string message) => Error = message;
+
+    private Task ActAsync(string action, string success) =>
+        RunAsync(async () =>
+        {
+            _order = await Api.OperatorActionAsync(OrderId, action, _order!.Version, NewKey());
+            _history = await Api.GetOperatorHistoryAsync(OrderId);
+        }, success);
+
+    private Task RequestChangesAsync() =>
+        RunAsync(async () =>
+        {
+            _order = await Api.RequestChangesAsync(OrderId, _order!.Version, _comment, NewKey());
+            _history = await Api.GetOperatorHistoryAsync(OrderId);
+            _comment = "";
+        }, "Order returned to the customer.");
+
+    private Task DownloadDocumentAsync(string format) =>
+        RunAsync(async () => await Downloader.SaveAsync(await Api.DownloadDocumentAsync(OrderId, format, asOperator: true)));
+}

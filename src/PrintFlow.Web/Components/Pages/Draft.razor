@@ -1,0 +1,229 @@
+@page "/draft"
+@inherits PageBase
+
+<PageTitle>Draft order</PageTitle>
+
+<h1>Draft order</h1>
+
+<Messages Error="@Error" Info="@Info"/>
+
+@if (_order is null)
+{
+    @if (Error is null)
+    {
+        <div class="loading"><span class="spinner-border spinner-border-sm text-primary"></span> Loading...</div>
+    }
+}
+else
+{
+    <p class="meta-line">
+        <StatusBadge Status="@_order.Status"/>
+        <span class="text-muted">Version @_order.Version</span>
+        <a class="btn btn-sm btn-outline-primary ms-2" href="catalog">Add another item</a>
+    </p>
+
+    <h2 class="h5">Items</h2>
+    <OrderItemsView Order="_order" AllowEdit="true" AllowArtworkUpload="true"
+                    OnUpload="UploadAsync" OnDelete="DeleteAsync" OnQuantitySaved="SaveQuantityAsync" OnError="SetError"/>
+
+    <h2 class="h5">Order options</h2>
+    <div class="panel">
+    <div class="row g-3">
+        <div class="col-12 form-check ms-2">
+            <input id="urgent" class="form-check-input" type="checkbox" @bind="_options.IsUrgent"/>
+            <label class="form-check-label" for="urgent">Urgent production (+20%; not for Textured material or quantities above 1000)</label>
+        </div>
+        <div class="col-md-6">
+            <label class="form-label" for="fulfillment">Fulfillment</label>
+            <select id="fulfillment" class="form-select" @bind="_options.FulfillmentMethod">
+                <option value="Pickup">Pickup (free)</option>
+                <option value="Delivery">Delivery (10 EUR)</option>
+            </select>
+        </div>
+        <div class="col-md-6">
+            <label class="form-label" for="promo">Promo code</label>
+            <input id="promo" class="form-control" @bind="_options.PromoCode"/>
+        </div>
+        @if (_options.FulfillmentMethod == "Delivery")
+        {
+            <div class="col-md-6">
+                <label class="form-label" for="recipient">Recipient</label>
+                <input id="recipient" class="form-control" @bind="_options.Recipient"/>
+            </div>
+            <div class="col-md-6">
+                <label class="form-label" for="phone">Phone</label>
+                <input id="phone" class="form-control" @bind="_options.Phone"/>
+            </div>
+            <div class="col-md-6">
+                <label class="form-label" for="city">City</label>
+                <input id="city" class="form-control" @bind="_options.City"/>
+            </div>
+            <div class="col-md-6">
+                <label class="form-label" for="postal">Postal code</label>
+                <input id="postal" class="form-control" @bind="_options.PostalCode"/>
+            </div>
+            <div class="col-12">
+                <label class="form-label" for="address">Address</label>
+                <input id="address" class="form-control" @bind="_options.AddressLine"/>
+            </div>
+        }
+        <div class="col-12">
+            <button class="btn btn-outline-primary" disabled="@Busy" @onclick="SaveOptionsAsync">Save options</button>
+        </div>
+    </div>
+    </div>
+
+    <h2 class="h5">Totals</h2>
+    <table class="table table-sm" style="max-width: 24rem">
+        <tr><td>Subtotal</td><td class="text-end">@Fmt.Money(_order.Subtotal, _order.Currency)</td></tr>
+        <tr><td>Discount</td><td class="text-end">@Fmt.Deduction(_order.Discount, _order.Currency)</td></tr>
+        <tr><td>Urgency fee</td><td class="text-end">@Fmt.Money(_order.UrgencyFee, _order.Currency)</td></tr>
+        <tr><td>Delivery</td><td class="text-end">@Fmt.Money(_order.DeliveryFee, _order.Currency)</td></tr>
+        <tr class="fw-bold"><td>Total</td><td class="text-end">@Fmt.Money(_order.Total, _order.Currency)</td></tr>
+    </table>
+    <p class="text-muted small">Indicative until you request a quote; the quote fixes the price you accept (valid 15 minutes).</p>
+
+    <div class="mb-3">
+        <button class="btn btn-primary me-2" disabled="@(Busy || _order.Items.Count == 0)" @onclick="QuoteAsync">Get quote</button>
+        <button class="btn btn-outline-danger" disabled="@Busy" @onclick="CancelAsync">Cancel draft</button>
+    </div>
+
+    @if (_quote is not null)
+    {
+        <div class="card mb-3">
+            <div class="card-body">
+                <h2 class="h5 card-title">Quote</h2>
+                <PriceBreakdown Lines="_quote.Lines" Currency="@_quote.Currency"/>
+                <table class="table table-sm" style="max-width: 24rem">
+                    <tr><td>Subtotal</td><td class="text-end">@Fmt.Money(_quote.Subtotal, _quote.Currency)</td></tr>
+                    <tr><td>Discount</td><td class="text-end">@Fmt.Deduction(_quote.Discount, _quote.Currency)</td></tr>
+                    <tr><td>Urgency fee</td><td class="text-end">@Fmt.Money(_quote.UrgencyFee, _quote.Currency)</td></tr>
+                    <tr><td>Delivery</td><td class="text-end">@Fmt.Money(_quote.DeliveryFee, _quote.Currency)</td></tr>
+                    <tr class="fw-bold"><td>Total</td><td class="text-end">@Fmt.Money(_quote.Total, _quote.Currency)</td></tr>
+                </table>
+                <p class="text-muted small">Expires @Fmt.Date(_quote.ExpiresAt).</p>
+                @if (_quote.OrderVersion != _order.Version)
+                {
+                    <div class="alert alert-warning">The draft changed after this quote; request a new quote to submit.</div>
+                }
+                else
+                {
+                    <button class="btn btn-success" disabled="@Busy" @onclick="SubmitAsync">Accept quote and submit order</button>
+                }
+            </div>
+        </div>
+    }
+}
+
+@code {
+    private OrderDto? _order;
+    private QuoteDto? _quote;
+    private string _submitKey = NewKey();
+    private readonly OptionsForm _options = new();
+
+    protected override async Task OnInitializedAsync()
+    {
+        if (!await RequireAsync("Customer"))
+        {
+            return;
+        }
+
+        await RunAsync(async () =>
+        {
+            await Catalog.GetAllAsync();
+            Apply(await Api.GetOrCreateDraftAsync());
+        });
+    }
+
+    private void Apply(OrderDto order)
+    {
+        _order = order;
+        _options.IsUrgent = order.IsUrgent;
+        _options.FulfillmentMethod = order.FulfillmentMethod;
+        _options.PromoCode = order.PromoCode ?? "";
+        _options.Recipient = order.DeliveryAddress?.Recipient ?? "";
+        _options.Phone = order.DeliveryAddress?.Phone ?? "";
+        _options.City = order.DeliveryAddress?.City ?? "";
+        _options.AddressLine = order.DeliveryAddress?.AddressLine ?? "";
+        _options.PostalCode = order.DeliveryAddress?.PostalCode ?? "";
+    }
+
+    private void SetError(string message) => Error = message;
+
+    private Task UploadAsync((Guid ItemId, IBrowserFile File) upload) =>
+        RunAsync(async () =>
+        {
+            await using var stream = upload.File.OpenReadStream(10 * 1024 * 1024);
+            Apply(await Api.UploadArtworkAsync(_order!.Id, upload.ItemId, _order.Version, upload.File.Name, upload.File.ContentType, stream));
+        }, "Artwork uploaded.");
+
+    private Task DeleteAsync(Guid itemId) =>
+        RunAsync(async () =>
+        {
+            await Api.DeleteItemAsync(_order!.Id, itemId, _order.Version);
+            Apply(await Api.GetOrderAsync(_order.Id));
+        });
+
+    private Task SaveQuantityAsync((Guid ItemId, int Quantity) change) =>
+        RunAsync(async () =>
+        {
+            var item = _order!.Items.First(i => i.Id == change.ItemId);
+            Apply(await Api.UpdateItemAsync(
+                _order.Id, item.Id, new UpsertItemPayload(_order.Version, item.VariantId, change.Quantity, item.FoldCount, item.ServiceOptionIds)));
+        });
+
+    private Task SaveOptionsAsync() =>
+        RunAsync(async () =>
+        {
+            var address = _options.FulfillmentMethod == "Delivery"
+                ? new DeliveryAddressDto(_options.Recipient, _options.Phone, _options.City, _options.AddressLine, _options.PostalCode)
+                : null;
+            Apply(await Api.UpdateOrderAsync(
+                _order!.Id, new UpdateOrderPayload(_order.Version, _options.IsUrgent, _options.FulfillmentMethod, address, _options.PromoCode)));
+        }, "Options saved.");
+
+    private Task QuoteAsync() =>
+        RunAsync(async () =>
+        {
+            _quote = await Api.CreateQuoteAsync(_order!.Id, _order.Version);
+            _submitKey = NewKey();
+        });
+
+    private async Task SubmitAsync()
+    {
+        var submitted = await RunAsync(async () =>
+        {
+            _order = await Api.SubmitAsync(_order!.Id, _quote!.QuoteId, _order.Version, _submitKey);
+        });
+
+        if (submitted)
+        {
+            Nav.NavigateTo($"orders/{_order!.Id}");
+        }
+    }
+
+    private async Task CancelAsync()
+    {
+        var cancelled = await RunAsync(async () =>
+        {
+            _order = await Api.CancelAsync(_order!.Id, _order.Version, NewKey());
+        });
+
+        if (cancelled)
+        {
+            Nav.NavigateTo("orders");
+        }
+    }
+
+    private sealed class OptionsForm
+    {
+        public bool IsUrgent { get; set; }
+        public string FulfillmentMethod { get; set; } = "Pickup";
+        public string PromoCode { get; set; } = "";
+        public string Recipient { get; set; } = "";
+        public string Phone { get; set; } = "";
+        public string City { get; set; } = "";
+        public string AddressLine { get; set; } = "";
+        public string PostalCode { get; set; } = "";
+    }
+}

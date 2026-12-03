@@ -1,0 +1,61 @@
+services:
+  postgres:
+    image: postgres:16-alpine
+    container_name: printflow-postgres
+    environment:
+      POSTGRES_DB: printflow
+      POSTGRES_USER: printflow
+      POSTGRES_PASSWORD: printflow
+    ports:
+      - "5432:5432"
+    volumes:
+      - printflow-postgres-data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U printflow -d printflow"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  api:
+    build:
+      context: .
+      dockerfile: src/PrintFlow.Api/Dockerfile
+    container_name: printflow-api
+    depends_on:
+      postgres:
+        condition: service_healthy
+    environment:
+      ASPNETCORE_ENVIRONMENT: Development
+      ASPNETCORE_URLS: http://+:8080
+      ConnectionStrings__Default: Host=postgres;Port=5432;Database=printflow;Username=printflow;Password=printflow
+      Cors__WebOrigin: http://localhost:8081
+      Seed__Operator__Email: operator@printflow.local
+      Seed__Operator__Password: Operator#12345
+      ArtworkStorage__RootPath: /data/artworks
+      DocumentStorage__RootPath: /data/documents
+    ports:
+      - "8080:8080"
+    volumes:
+      - printflow-artworks:/data/artworks
+      - printflow-documents:/data/documents
+
+  web:
+    build:
+      context: .
+      dockerfile: src/PrintFlow.Web/Dockerfile
+    container_name: printflow-web
+    depends_on:
+      - api
+    environment:
+      # Production: the published image has no build-time static web assets manifest (Development needs one).
+      ASPNETCORE_ENVIRONMENT: Production
+      ASPNETCORE_URLS: http://+:8081
+      Api__BaseUrl: http://api:8080
+    ports:
+      - "8081:8081"
+
+volumes:
+  printflow-postgres-data:
+  printflow-artworks:
+  printflow-documents:
+

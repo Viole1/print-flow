@@ -1,0 +1,14 @@
+<Solution>
+  <Folder Name="/src/">
+    <Project Path="src/PrintFlow.Api/PrintFlow.Api.csproj" />
+    <Project Path="src/PrintFlow.Application/PrintFlow.Application.csproj" />
+    <Project Path="src/PrintFlow.Domain/PrintFlow.Domain.csproj" />
+    <Project Path="src/PrintFlow.Infrastructure/PrintFlow.Infrastructure.csproj" />
+    <Project Path="src/PrintFlow.Web/PrintFlow.Web.csproj" />
+  </Folder>
+  <Folder Name="/tests/">
+    <Project Path="tests/PrintFlow.Application.Tests/PrintFlow.Application.Tests.csproj" />
+    <Project Path="tests/PrintFlow.Domain.Tests/PrintFlow.Domain.Tests.csproj" />
+    <Project Path="tests/PrintFlow.IntegrationTests/PrintFlow.IntegrationTests.csproj" />
+  </Folder>
+</Solution>

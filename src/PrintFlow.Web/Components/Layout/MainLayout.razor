@@ -1,0 +1,62 @@
+﻿@inherits LayoutComponentBase
+@implements IDisposable
+@inject AuthState Auth
+@inject NavigationManager Nav
+
+<div class="page">
+    <div class="sidebar">
+        <NavMenu/>
+    </div>
+
+    <main>
+        <div class="top-row px-4">
+            @if (Auth.User is { } user)
+            {
+                <div class="user-chip">
+                    <span class="avatar">@Initial(user.DisplayName)</span>
+                    <span class="user-meta">
+                        <strong>@user.DisplayName</strong>
+                        <small>@string.Join(", ", user.Roles)</small>
+                    </span>
+                </div>
+                <button class="btn btn-sm btn-outline-secondary" @onclick="LogoutAsync">Log out</button>
+            }
+            else
+            {
+                <a href="login">Log in</a>
+                <a class="cta" href="register">Register</a>
+            }
+        </div>
+
+        <article class="content px-4">
+            @Body
+        </article>
+    </main>
+</div>
+
+<div id="blazor-error-ui" data-nosnippet>
+    An unhandled error has occurred.
+    <a href="." class="reload">Reload</a>
+    <span class="dismiss">🗙</span>
+</div>
+
+@code {
+    protected override async Task OnInitializedAsync()
+    {
+        Auth.Changed += OnAuthChanged;
+        await Auth.EnsureLoadedAsync();
+    }
+
+    private void OnAuthChanged() => InvokeAsync(StateHasChanged);
+
+    private static string Initial(string? name) =>
+        string.IsNullOrWhiteSpace(name) ? "?" : name.Trim()[..1].ToUpperInvariant();
+
+    private async Task LogoutAsync()
+    {
+        await Auth.LogoutAsync();
+        Nav.NavigateTo("login");
+    }
+
+    public void Dispose() => Auth.Changed -= OnAuthChanged;
+}

@@ -1,0 +1,184 @@
+@page "/catalog"
+@inherits PageBase
+
+<PageTitle>Catalog</PageTitle>
+
+<h1>Catalog</h1>
+
+<Messages Error="@Error" Info="@Info"/>
+
+@if (_products is null)
+{
+    <div class="loading"><span class="spinner-border spinner-border-sm text-primary"></span> Loading...</div>
+}
+else
+{
+    <div class="row g-4">
+        <div class="col-md-4">
+            <h2 class="h5 mt-0">Products</h2>
+            <div class="list-group mb-3">
+                @foreach (var product in _products)
+                {
+                    <button class="list-group-item list-group-item-action @(_selected?.ProductId == product.Id ? "active" : "")"
+                            @onclick="() => SelectProductAsync(product.Id)">
+                        @product.Name
+                        <div class="small">Minimum quantity @product.MinQuantity · setup @Fmt.Money(product.SetupFee)</div>
+                    </button>
+                }
+            </div>
+        </div>
+
+        @if (_selected is not null)
+        {
+            <div class="col-md-8">
+                <div class="panel">
+                <h2 class="h5">Configure @_selected.ProductName</h2>
+
+                <div class="mb-3">
+                    <label class="form-label" for="variant">Material, format and print mode</label>
+                    <select id="variant" class="form-select" @bind="_editor.VariantId" @bind:after="OnEdited">
+                        @foreach (var variant in _selected.Variants)
+                        {
+                            <option value="@variant.Id">@VariantText(variant)</option>
+                        }
+                    </select>
+                </div>
+
+                <div class="mb-3">
+                    <label class="form-label" for="quantity">Quantity (minimum @_selected.MinQuantity, maximum 10000)</label>
+                    <input id="quantity" type="number" class="form-control" min="1" max="10000"
+                           @bind="_editor.Quantity" @bind:after="OnEdited"/>
+                </div>
+
+                @if (_selected.ProductCode == "Booklet")
+                {
+                    <div class="mb-3">
+                        <label class="form-label" for="folds">Fold count (A4: 1 or 2, A5: 1)</label>
+                        <select id="folds" class="form-select" @bind="_editor.FoldCount" @bind:after="OnEdited">
+                            <option value="1">1</option>
+                            <option value="2">2</option>
+                        </select>
+                    </div>
+                }
+
+                <div class="mb-3">
+                    <div class="form-label">Services</div>
+                    @foreach (var service in _selected.Services)
+                    {
+                        <div class="form-check">
+                            <input id="svc-@service.Id" class="form-check-input" type="checkbox"
+                                   checked="@_editor.ServiceIds.Contains(service.Id)"
+                                   @onchange="e => ToggleService(service.Id, (bool)e.Value!)"/>
+                            <label class="form-check-label" for="svc-@service.Id">
+                                @service.Name
+                                <span class="text-muted">(@Fmt.Money(service.Price) @(service.ChargeType == "PerUnit" ? "per piece" : "fixed"))</span>
+                            </label>
+                        </div>
+                    }
+                </div>
+
+                <div class="mb-3">
+                    <button class="btn btn-primary me-2" disabled="@Busy" @onclick="PreviewAsync">Calculate price</button>
+                    <button class="btn btn-outline-secondary me-2" disabled="@(Busy || !_history.CanUndo)" @onclick="Undo">Undo change</button>
+                    @if (Auth.IsCustomer)
+                    {
+                        <button class="btn btn-success" disabled="@Busy" @onclick="AddToDraftAsync">Add to draft order</button>
+                    }
+                    else if (Auth.User is null)
+                    {
+                        <a href="login">Log in to order</a>
+                    }
+                </div>
+
+                @if (_preview is not null)
+                {
+                    <h3 class="h6">Price breakdown (preview, not a quote)</h3>
+                    <PriceBreakdown Lines="_preview.Lines" Total="_preview.Total" Currency="@_preview.Currency"/>
+                    <p class="text-muted small">Tariff version @_preview.PricingVersion. Discounts, urgency and delivery are applied on the order.</p>
+                }
+                </div>
+            </div>
+        }
+    </div>
+}
+
+@code {
+    private IReadOnlyList<ProductSummaryDto>? _products;
+    private ProductConfigurationDto? _selected;
+    // Memento: session-only undo history of the configurator state.
+    private readonly ItemConfigurationEditor _editor = new();
+    private readonly ConfigurationHistory _history = new();
+    private PreviewPricingResponse? _preview;
+
+    protected override async Task OnInitializedAsync()
+    {
+        await Auth.EnsureLoadedAsync();
+        await RunAsync(async () => _products = await Api.GetProductsAsync());
+    }
+
+    private async Task SelectProductAsync(Guid productId)
+    {
+        await RunAsync(async () =>
+        {
+            _selected = await Api.GetProductConfigurationAsync(productId);
+            _editor.VariantId = _selected.Variants[0].Id;
+            _editor.Quantity = _selected.MinQuantity;
+            _editor.FoldCount = 1;
+            _editor.ServiceIds.Clear();
+            _history.Reset(_editor);
+            _preview = null;
+        });
+    }
+
+    private string VariantText(ProductVariantDto variant)
+    {
+        var material = _selected!.Materials.FirstOrDefault(m => m.Id == variant.MaterialId)?.Name;
+        var format = _selected.Formats.FirstOrDefault(f => f.Id == variant.FormatId)?.Name;
+        return $"{material} · {format} · {variant.PrintMode} · {Fmt.Money(variant.UnitPrice)} per piece";
+    }
+
+    private void ToggleService(Guid id, bool on)
+    {
+        if (on)
+        {
+            _editor.ServiceIds.Add(id);
+        }
+        else
+        {
+            _editor.ServiceIds.Remove(id);
+        }
+
+        OnEdited();
+    }
+
+    private void OnEdited()
+    {
+        _history.Commit(_editor);
+        _preview = null;
+    }
+
+    private void Undo()
+    {
+        _history.Undo(_editor);
+        _preview = null;
+    }
+
+    private int? FoldCountOrNull => _selected?.ProductCode == "Booklet" ? _editor.FoldCount : null;
+
+    private Task PreviewAsync() =>
+        RunAsync(async () => _preview = await Api.PreviewAsync(_editor.VariantId, _editor.Quantity, FoldCountOrNull, _editor.ServiceIds.ToArray()));
+
+    private async Task AddToDraftAsync()
+    {
+        var added = await RunAsync(async () =>
+        {
+            var draft = await Api.GetOrCreateDraftAsync();
+            await Api.AddItemAsync(draft.Id, new UpsertItemPayload(draft.Version, _editor.VariantId, _editor.Quantity, FoldCountOrNull, _editor.ServiceIds.ToArray()));
+        });
+
+        if (added)
+        {
+            Nav.NavigateTo("draft");
+        }
+    }
+}

@@ -1,0 +1,49 @@
+@page "/register"
+@inherits PageBase
+
+<PageTitle>Register</PageTitle>
+
+<div class="auth-wrap">
+    <div class="auth-card">
+        <h1>Create your account</h1>
+        <p class="sub">Start configuring and ordering print products.</p>
+
+        <Messages Error="@Error"/>
+
+        <EditForm Model="_form" OnValidSubmit="SubmitAsync" FormName="register">
+            <div class="mb-3">
+                <label class="form-label" for="name">Display name</label>
+                <InputText id="name" class="form-control" @bind-Value="_form.DisplayName"/>
+            </div>
+            <div class="mb-3">
+                <label class="form-label" for="email">Email</label>
+                <InputText id="email" class="form-control" type="email" @bind-Value="_form.Email" autocomplete="username"/>
+            </div>
+            <div class="mb-3">
+                <label class="form-label" for="password">Password</label>
+                <InputText id="password" class="form-control" type="password" @bind-Value="_form.Password" autocomplete="new-password"/>
+            </div>
+            <button class="btn btn-primary" type="submit" disabled="@Busy">Register</button>
+            <a class="btn btn-link" href="login">Already registered?</a>
+        </EditForm>
+    </div>
+</div>
+
+@code {
+    private readonly RegisterForm _form = new();
+
+    private async Task SubmitAsync()
+    {
+        if (await RunAsync(() => Auth.RegisterAsync(_form.Email, _form.Password, _form.DisplayName)))
+        {
+            Nav.NavigateTo("catalog");
+        }
+    }
+
+    private sealed class RegisterForm
+    {
+        public string DisplayName { get; set; } = "";
+        public string Email { get; set; } = "";
+        public string Password { get; set; } = "";
+    }
+}

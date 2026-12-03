@@ -1,0 +1,36 @@
+<table class="table table-sm align-middle">
+    <thead>
+    <tr>
+        <th>Description</th>
+        <th class="text-end">Qty</th>
+        <th class="text-end">Unit</th>
+        <th class="text-end">Amount</th>
+    </tr>
+    </thead>
+    <tbody>
+    @foreach (var line in Lines.OrderBy(l => l.SortOrder))
+    {
+        <tr>
+            <td>@line.Description</td>
+            <td class="text-end">@line.Quantity</td>
+            <td class="text-end">@(line.UnitPrice is { } unit ? Fmt.Money(unit, Currency) : "")</td>
+            <td class="text-end">@Fmt.Money(line.Amount, Currency)</td>
+        </tr>
+    }
+    </tbody>
+    @if (Total is { } total)
+    {
+        <tfoot>
+        <tr class="fw-bold">
+            <td colspan="3" class="text-end">Total</td>
+            <td class="text-end">@Fmt.Money(total, Currency)</td>
+        </tr>
+        </tfoot>
+    }
+</table>
+
+@code {
+    [Parameter, EditorRequired] public IReadOnlyList<PriceLineDto> Lines { get; set; } = [];
+    [Parameter] public decimal? Total { get; set; }
+    [Parameter] public string Currency { get; set; } = "EUR";
+}

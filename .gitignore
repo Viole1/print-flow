@@ -1,0 +1,53 @@
+# Build results
+[Bb]in/
+[Oo]bj/
+[Oo]ut/
+[Ll]og/
+[Ll]ogs/
+
+# Rider / IntelliJ
+.idea/
+*.sln.iml
+
+# Visual Studio
+.vs/
+*.user
+*.userosscache
+*.suo
+*.userprefs
+
+# NuGet
+*.nupkg
+*.snupkg
+**/packages/*
+!**/packages/build/
+*.nuget.props
+*.nuget.targets
+
+# Test results
+[Tt]est[Rr]esult*/
+[Cc]overage*[.json,.xml,.info]
+*.trx
+
+# Rider/ReSharper caches
+_ReSharper*/
+*.DotSettings.user
+
+# Docker/local data (bind-mounted volumes, if ever created alongside the repo)
+docker-data/
+
+# OS junk
+.DS_Store
+Thumbs.db
+ehthumbs.db
+Desktop.ini
+
+# Editor backups
+*~
+*.swp
+*.bak
+
+# Env files with secrets (keep .env.example if present)
+.env
+.env.*
+!.env.example

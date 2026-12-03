@@ -1,0 +1,56 @@
+@page "/notifications"
+@inherits PageBase
+
+<PageTitle>Notifications</PageTitle>
+
+<h1>Notifications</h1>
+
+<Messages Error="@Error"/>
+
+@if (_items is null)
+{
+    <div class="loading"><span class="spinner-border spinner-border-sm text-primary"></span> Loading...</div>
+}
+else if (_items.Count == 0)
+{
+    <div class="empty-state">🔔<div>No notifications.</div></div>
+}
+else
+{
+    <ul class="list-group" style="max-width: 44rem">
+        @foreach (var n in _items)
+        {
+            <li class="list-group-item d-flex justify-content-between align-items-start @(n.ReadAt is null ? "fw-bold unread" : "")">
+                <div>
+                    <div>@n.Message</div>
+                    <div class="small text-muted">@Fmt.Date(n.CreatedAt) · <a href="orders/@n.OrderId">Open order</a></div>
+                </div>
+                @if (n.ReadAt is null)
+                {
+                    <button class="btn btn-sm btn-outline-secondary" @onclick="() => MarkReadAsync(n.Id)">Mark read</button>
+                }
+            </li>
+        }
+    </ul>
+}
+
+@code {
+    private IReadOnlyList<NotificationDto>? _items;
+
+    protected override async Task OnInitializedAsync()
+    {
+        if (await RequireAsync("Customer"))
+        {
+            await LoadAsync();
+        }
+    }
+
+    private Task LoadAsync() => RunAsync(async () => _items = await Api.GetNotificationsAsync());
+
+    private Task MarkReadAsync(Guid id) =>
+        RunAsync(async () =>
+        {
+            await Api.MarkNotificationReadAsync(id);
+            _items = await Api.GetNotificationsAsync();
+        });
+}
